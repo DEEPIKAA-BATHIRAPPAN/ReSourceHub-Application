@@ -1,10 +1,15 @@
+
 import {
+  confirmPasswordReset as firebaseConfirmPasswordReset,
   createUserWithEmailAndPassword,
   sendEmailVerification,
+  sendPasswordResetEmail as firebaseSendPasswordResetEmail,
   signInWithEmailAndPassword,
   signOut,
   updateProfile,
+  verifyPasswordResetCode as firebaseVerifyPasswordResetCode,
 } from 'firebase/auth'
+
 import { httpsCallable } from 'firebase/functions'
 
 import {
@@ -23,7 +28,6 @@ import {
   firebaseConfigured,
 } from '../firebase/firebaseConfig'
 
-
 // ============================================================
 // FIREBASE CHECK
 // ============================================================
@@ -31,80 +35,62 @@ import {
 const ensureFirebaseReady = () => {
   if (!firebaseConfigured || !auth || !db) {
     throw new Error(
-      'Firebase is not configured yet. Add your .env values to enable authentication and marketplace data.'
+      'Firebase is not configured yet. Check your Firebase environment settings.'
     )
   }
 }
 
+const ensureFirebaseAuthReady = () => {
+  if (!firebaseConfigured || !auth) {
+    throw new Error(
+      'Firebase Authentication is not configured.'
+    )
+  }
+}
 
 // ============================================================
-// FIREBASE AUTH ERROR MESSAGES
+// AUTH ERROR MESSAGES
 // ============================================================
 
 const getFirebaseAuthErrorMessage = (
   error,
   fallback = 'Unable to complete this request.'
 ) => {
-  const code = error?.code || ''
-
-  const codeMessages = {
+  const messages = {
     'auth/email-already-in-use':
       'This PSG Tech email is already registered.',
-
     'auth/invalid-email':
       'Please enter a valid PSG Tech email address.',
-
     'auth/weak-password':
       'Your password is too weak. Choose a stronger password.',
-
     'auth/network-request-failed':
-      'Network error. Please check your internet connection and try again.',
-
+      'Network error. Check your internet connection.',
     'auth/too-many-requests':
       'Too many requests. Please try again later.',
-
     'auth/invalid-credential':
       'Invalid email or password.',
-
     'auth/user-not-found':
       'No account was found with this email.',
-
     'auth/wrong-password':
       'Incorrect password.',
   }
 
-  return codeMessages[code] || error?.message || fallback
+  return messages[error?.code] || error?.message || fallback
 }
-
 
 // ============================================================
 // VALIDATION
 // ============================================================
 
 export const isValidPsgTechEmail = (email = '') =>
-  /^[A-Za-z0-9._%+-]+@psgtech\.ac\.in$/i.test(
-    email.trim()
-  )
-
+  /^[A-Za-z0-9._%+-]+@psgtech\.ac\.in$/i.test(email.trim())
 
 export const isValidIndianPhone = (phone = '') => {
-  const cleaned = phone.trim()
+  const cleaned = String(phone || '').trim()
 
-  if (!cleaned) return false
-
-  // +919876543210
-  if (/^\+91\d{10}$/.test(cleaned)) {
-    return true
-  }
-
-  // 9876543210
-  if (/^\d{10}$/.test(cleaned)) {
-    return true
-  }
-
-  return false
+  return /^\d{10}$/.test(cleaned) ||
+    /^\+91\d{10}$/.test(cleaned)
 }
-
 
 // ============================================================
 // REGISTER STUDENT
@@ -121,9 +107,7 @@ export const registerStudent = async ({
 }) => {
   ensureFirebaseReady()
 
-  const normalizedEmail = String(email || '')
-    .trim()
-    .toLowerCase()
+  const normalizedEmail = String(email || '').trim().toLowerCase()
 
   if (!isValidPsgTechEmail(normalizedEmail)) {
     throw new Error(
@@ -132,143 +116,84 @@ export const registerStudent = async ({
   }
 
   if (!isValidIndianPhone(phone)) {
-    throw new Error(
-      'Enter a valid Indian phone number'
-    )
+    throw new Error('Enter a valid Indian phone number')
   }
 
   try {
-    // --------------------------------------------------------
-    // Create Firebase Authentication account
-    // --------------------------------------------------------
-
-    const userCredential =
-      await createUserWithEmailAndPassword(
-        auth,
-        normalizedEmail,
-        password
-      )
-
-    const { user } = userCredential
-
-
-    // --------------------------------------------------------
-    // Set Firebase Auth display name
-    // --------------------------------------------------------
-
-    await updateProfile(user, {
-      displayName: fullName.trim(),
-    })
-
-
-    // --------------------------------------------------------
-    // Create Firestore user profile
-    // --------------------------------------------------------
-
-    const now = new Date().toISOString()
-
-    const profilePayload = {
-      uid: user.uid,
-
-      fullName: fullName.trim(),
-
-      displayName: fullName.trim(),
-
-      department:
-        department?.trim() || 'CSE',
-
-      block:
-        block?.trim() || '',
-
-      registerNumber:
-        registerNumber?.trim() || '',
-
-      email: normalizedEmail,
-
-      phone:
-        phone?.trim() || '',
-
-      role: 'student',
-
-      emailVerified: false,
-
-      status: 'active',
-
-      yearOfStudy: '',
-
-      location: 'Campus',
-
-      bio: 'Campus student selling and buying useful items.',
-
-      createdAt: now,
-
-      updatedAt: now,
-    }
-
-
-    await setDoc(
-      doc(db, 'users', user.uid),
-      profilePayload
-    )
-
-
-    // --------------------------------------------------------
-    // Send verification email
-    // --------------------------------------------------------
-
-    try {
-      await sendEmailVerification(user)
-    } catch (verificationError) {
-      console.error(
-        'Failed to send verification email:',
-        verificationError
-      )
-
-      throw new Error(
-        `Account created, but the verification email could not be sent. Firebase error: ${
-          verificationError.code || 'unknown-error'
-        }`
-      )
-    }
-
-    return user
-
-  } catch (error) {
-    const message =
-      getFirebaseAuthErrorMessage(
-        error,
-        'Unable to create account right now.'
-      )
-
-    throw new Error(message)
-  }
-}
-
-
-// ============================================================
-// LOGIN STUDENT / USER
-// ============================================================
-
-export const loginStudent = async (
-  email,
-  password
-) => {
-  ensureFirebaseReady()
-
-  const normalizedEmail = String(email || '')
-    .trim()
-    .toLowerCase()
-
-  const result =
-    await signInWithEmailAndPassword(
+    const userCredential = await createUserWithEmailAndPassword(
       auth,
       normalizedEmail,
       password
     )
 
-  return result.user
+    const { user } = userCredential
+
+    await updateProfile(user, {
+      displayName: fullName.trim(),
+    })
+
+    const now = new Date().toISOString()
+
+    const profilePayload = {
+      uid: user.uid,
+      fullName: fullName.trim(),
+      displayName: fullName.trim(),
+      department: department?.trim() || 'CSE',
+      block: block?.trim() || '',
+      registerNumber: registerNumber?.trim() || '',
+      email: normalizedEmail,
+      phone: phone?.trim() || '',
+      role: 'student',
+      emailVerified: false,
+      status: 'active',
+      yearOfStudy: '',
+      location: 'Campus',
+      bio: 'Campus student selling and buying useful items.',
+      createdAt: now,
+      updatedAt: now,
+    }
+
+    await setDoc(doc(db, 'users', user.uid), profilePayload)
+
+    try {
+      await sendEmailVerification(user)
+    } catch (verificationError) {
+      console.error('Verification email error:', verificationError)
+      throw new Error(
+        `Account created, but verification email failed: ${
+          verificationError.code || 'unknown error'
+        }`
+      )
+    }
+
+    return user
+  } catch (error) {
+    throw new Error(
+      getFirebaseAuthErrorMessage(
+        error,
+        'Unable to create account right now.'
+      )
+    )
+  }
 }
 
+// ============================================================
+// LOGIN
+// ============================================================
+
+export const loginStudent = async (email, password) => {
+  ensureFirebaseReady()
+
+  const normalizedEmail = String(email || '').trim().toLowerCase()
+
+  const result = await signInWithEmailAndPassword(
+    auth,
+    normalizedEmail,
+    password
+  )
+
+  return result.user
+}
 
 // ============================================================
 // LOGOUT
@@ -276,48 +201,150 @@ export const loginStudent = async (
 
 export const logoutStudent = async () => {
   ensureFirebaseReady()
-
   await signOut(auth)
 }
 
+// ============================================================
+// PASSWORD RESET
+// ============================================================
+
+const passwordResetSuccessMessage =
+  'If an account exists for this email, a password reset link has been sent. Please check your inbox and spam folder.'
+
+const getPasswordResetErrorMessage = (error, operation) => {
+  const code = error?.code || ''
+
+  const invalidLinkMessage =
+    'This password reset link is invalid, expired, or already used. Request a new reset link.'
+
+  const messages = {
+    'auth/invalid-email':
+      'Enter a valid PSG Tech email address.',
+    'auth/network-request-failed':
+      'Network error. Check your internet connection and try again.',
+    'auth/too-many-requests':
+      'Too many attempts. Please wait and try again later.',
+    'auth/invalid-action-code': invalidLinkMessage,
+    'auth/expired-action-code': invalidLinkMessage,
+    'auth/user-disabled': invalidLinkMessage,
+    'auth/user-not-found': invalidLinkMessage,
+    'auth/weak-password':
+      'Choose a stronger password.',
+    'auth/operation-not-allowed':
+      'Enable Email/Password in Firebase Authentication.',
+    'auth/invalid-api-key':
+      'Firebase Authentication API key is invalid.',
+    'auth/configuration-not-found':
+      'Firebase password reset is not configured.',
+    'auth/app-not-authorized':
+      'This application is not authorized in Firebase.',
+    'auth/internal-error':
+      'Firebase could not process this request. Try again later.',
+    'auth/unauthorized-domain':
+      'Add this website domain to Firebase Authorized domains.',
+  }
+
+  return messages[code] || (
+    operation === 'request'
+      ? 'Unable to send a reset link. Please try again later.'
+      : invalidLinkMessage
+  )
+}
+
+// Send a reset email using Firebase's default handler.
+// This function does not require mobile verification.
+
+export const sendPasswordResetLink = async (email) => {
+  ensureFirebaseAuthReady()
+
+  const normalizedEmail = String(email || '').trim().toLowerCase()
+
+  if (!isValidPsgTechEmail(normalizedEmail)) {
+    throw new Error('Enter a valid PSG Tech email address.')
+  }
+
+  try {
+    await firebaseSendPasswordResetEmail(
+      auth,
+      normalizedEmail
+    )
+
+    return passwordResetSuccessMessage
+  } catch (error) {
+    console.error('Firebase password reset error:', error)
+
+    throw new Error(
+      getPasswordResetErrorMessage(error, 'request')
+    )
+  }
+}
+
+// Verify the reset code from Firebase's reset link.
+
+export const verifyPasswordResetLink = async (code) => {
+  ensureFirebaseAuthReady()
+
+  try {
+    return await firebaseVerifyPasswordResetCode(auth, code)
+  } catch (error) {
+    console.error('Reset link verification error:', error)
+
+    throw new Error(
+      getPasswordResetErrorMessage(error, 'verify')
+    )
+  }
+}
+
+// Update the password in Firebase Authentication.
+
+export const updatePasswordFromResetLink = async (
+  code,
+  password
+) => {
+  ensureFirebaseAuthReady()
+
+  try {
+    await firebaseConfirmPasswordReset(auth, code, password)
+  } catch (error) {
+    console.error('Password update error:', error)
+
+    throw new Error(
+      getPasswordResetErrorMessage(error, 'update')
+    )
+  }
+}
 
 // ============================================================
-// PASSWORD RESET AND PROFILE PHONE VERIFICATION
+// PROFILE PHONE VERIFICATION
+// Retained for other parts of the application.
+// Not used by password reset.
 // ============================================================
 
-const callResetFunction = async (name, payload) => {
-  ensureFirebaseReady()
-  if (!functions) throw new Error('Password reset services are not configured. Contact the administrator.')
+const callAuthFunction = async (name, payload) => {
+  ensureFirebaseAuthReady()
+
+  if (!functions) {
+    throw new Error(
+      'Phone verification is not configured.'
+    )
+  }
+
   try {
     const result = await httpsCallable(functions, name)(payload)
     return result.data
   } catch (error) {
-    const message = error?.message || 'Unable to complete this request.'
-    throw new Error(message.replace(/^FirebaseError:\s*/i, ''))
+    console.error('Phone verification error:', error)
+    throw new Error(
+      error?.message || 'Unable to complete this request.'
+    )
   }
 }
 
-export const resetPassword = (email) =>
-  callResetFunction('requestPasswordReset', { email: String(email || '').trim().toLowerCase() })
-
-export const beginPasswordReset = (token) =>
-  callResetFunction('beginPasswordReset', { token })
-
-export const verifyPasswordResetOtp = (challengeToken, code) =>
-  callResetFunction('verifyPasswordResetOtp', { challengeToken, code })
-
-export const resendPasswordResetOtp = (challengeToken) =>
-  callResetFunction('resendPasswordResetOtp', { challengeToken })
-
-export const completePasswordReset = (challengeToken, password) =>
-  callResetFunction('completePasswordReset', { challengeToken, password })
-
 export const startProfilePhoneVerification = () =>
-  callResetFunction('startProfilePhoneVerification', {})
+  callAuthFunction('startProfilePhoneVerification', {})
 
 export const confirmProfilePhoneVerification = (code) =>
-  callResetFunction('confirmProfilePhoneVerification', { code })
-
+  callAuthFunction('confirmProfilePhoneVerification', { code })
 
 // ============================================================
 // GET SINGLE USER PROFILE
@@ -326,175 +353,94 @@ export const confirmProfilePhoneVerification = (code) =>
 export const getUserProfile = async (uid) => {
   ensureFirebaseReady()
 
-  if (!uid) {
-    return null
-  }
+  if (!uid) return null
 
-  const profileRef = doc(
-    db,
-    'users',
-    uid
-  )
+  const profileRef = doc(db, 'users', uid)
+  const snapshot = await getDoc(profileRef)
 
-  const snapshot =
-    await getDoc(profileRef)
-
-  return snapshot.exists()
-    ? snapshot.data()
-    : null
+  return snapshot.exists() ? snapshot.data() : null
 }
-
 
 // ============================================================
 // UPDATE USER PROFILE
 // ============================================================
 
-export const updateUserProfile = async (
-  uid,
-  updates = {}
-) => {
+export const updateUserProfile = async (uid, updates = {}) => {
   ensureFirebaseReady()
 
   if (!uid) {
-    throw new Error(
-      'User ID is required to update the profile.'
-    )
+    throw new Error('User ID is required to update the profile.')
   }
 
-  const profileRef = doc(
-    db,
-    'users',
-    uid
-  )
+  const profileRef = doc(db, 'users', uid)
 
   await updateDoc(profileRef, {
     ...updates,
-
-    updatedAt:
-      new Date().toISOString(),
+    updatedAt: new Date().toISOString(),
   })
 
   return getUserProfile(uid)
 }
 
-
 // ============================================================
 // GET ALL STUDENTS
-// ============================================================
-//
-// This is used by the ADMIN STUDENTS page.
-//
-// It reads the real users collection from Firestore
-// and returns only users whose role is "student".
-//
 // ============================================================
 
 export const getAllStudents = async () => {
   ensureFirebaseReady()
 
-  const usersRef =
-    collection(db, 'users')
-
-  const snapshot =
-    await getDocs(usersRef)
-
-  const students =
-    snapshot.docs
-      .map((docSnapshot) => ({
-        id: docSnapshot.id,
-        ...docSnapshot.data(),
-      }))
-      .filter(
-        (user) =>
-          user.role === 'student'
-      )
-
-  return students
-}
-
-
-// ============================================================
-// GET ALL USERS
-// ============================================================
-//
-// Useful for admin dashboard statistics.
-//
-// ============================================================
-
-export const getAllUsers = async () => {
-  ensureFirebaseReady()
-
-  const usersRef =
-    collection(db, 'users')
-
-  const snapshot =
-    await getDocs(usersRef)
-
-  return snapshot.docs.map(
-    (docSnapshot) => ({
-      id: docSnapshot.id,
-      ...docSnapshot.data(),
-    })
-  )
-}
-
-
-// ============================================================
-// GET ADMIN USERS
-// ============================================================
-//
-// Returns only users whose role is "admin".
-//
-// ============================================================
-
-export const getAllAdmins = async () => {
-  ensureFirebaseReady()
-
-  const usersRef =
-    collection(db, 'users')
-
-  const snapshot =
-    await getDocs(usersRef)
+  const snapshot = await getDocs(collection(db, 'users'))
 
   return snapshot.docs
     .map((docSnapshot) => ({
       id: docSnapshot.id,
       ...docSnapshot.data(),
     }))
-    .filter(
-      (user) =>
-        user.role === 'admin'
-    )
+    .filter((user) => user.role === 'student')
 }
 
+// ============================================================
+// GET ALL USERS
+// ============================================================
+
+export const getAllUsers = async () => {
+  ensureFirebaseReady()
+
+  const snapshot = await getDocs(collection(db, 'users'))
+
+  return snapshot.docs.map((docSnapshot) => ({
+    id: docSnapshot.id,
+    ...docSnapshot.data(),
+  }))
+}
+
+// ============================================================
+// GET ADMIN USERS
+// ============================================================
+
+export const getAllAdmins = async () => {
+  ensureFirebaseReady()
+
+  const snapshot = await getDocs(collection(db, 'users'))
+
+  return snapshot.docs
+    .map((docSnapshot) => ({
+      id: docSnapshot.id,
+      ...docSnapshot.data(),
+    }))
+    .filter((user) => user.role === 'admin')
+}
 
 // ============================================================
 // GET STUDENT SUMMARY
 // ============================================================
 
-export const getStudentSummary = (
-  profile = {}
-) => ({
-  fullName:
-    profile.fullName ||
-    profile.displayName ||
-    'Student',
-
-  email:
-    profile.email || '',
-
-  phone:
-    profile.phone || '',
-
-  department:
-    profile.department || 'CSE',
-
-  block:
-    profile.block || '',
-
-  registerNumber:
-    profile.registerNumber || '',
-
-  location:
-    profile.location || 'Campus',
+export const getStudentSummary = (profile = {}) => ({
+  fullName: profile.fullName || profile.displayName || 'Student',
+  email: profile.email || '',
+  phone: profile.phone || '',
+  department: profile.department || 'CSE',
+  block: profile.block || '',
+  registerNumber: profile.registerNumber || '',
+  location: profile.location || 'Campus',
 })

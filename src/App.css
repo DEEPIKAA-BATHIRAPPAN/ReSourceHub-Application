@@ -594,25 +594,109 @@
 }
 
 .reset-flow {
-  max-width: 560px;
-  border-radius: 8px;
+  max-width: 760px;
+  border-radius: 18px;
+  padding: 28px 30px 22px;
+  background: rgba(247, 248, 246, 0.85);
+  border-color: #dfe4df;
+  box-shadow: 0 12px 28px rgba(29, 36, 33, 0.05);
 }
 
 .reset-flow h1 {
-  font-size: 2rem;
-  letter-spacing: 0;
+  font-size: clamp(3.2rem, 5vw, 5.15rem);
+  letter-spacing: -0.07em;
+  line-height: 0.96;
+  margin-bottom: 18px;
+  font-weight: 800;
 }
 
 .reset-flow-kicker {
-  margin: 0 0 10px;
-  color: var(--primary);
-  font-size: 0.74rem;
+  margin: 0 0 18px;
+  color: #2b7d6a;
+  font-size: 0.78rem;
   font-weight: 800;
-  letter-spacing: 0;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
 }
 
-.reset-flow > .primary-btn {
-  margin-top: 16px;
+.reset-flow-copy {
+  margin: 0 0 20px;
+  font-size: 1.14rem;
+  line-height: 1.55;
+  color: #6b716d;
+  max-width: 32ch;
+}
+
+.reset-flow-grid {
+  margin-top: 0;
+  display: grid;
+  gap: 18px;
+}
+
+.reset-flow-inline-field {
+  display: flex;
+  align-items: center;
+  min-height: 78px;
+  padding: 14px 18px;
+  border: 1px solid #e7b7c0;
+  border-radius: 12px;
+  background: rgba(255, 231, 235, 0.72);
+  color: #d74c62;
+  font-weight: 700;
+  font-size: clamp(1.8rem, 3vw, 2.6rem);
+  letter-spacing: -0.06em;
+}
+
+.reset-flow-email-group {
+  margin-top: 0;
+}
+
+.reset-flow-email-group label {
+  display: block;
+  margin: 10px 0 0;
+  font-size: 1.15rem;
+  font-weight: 700;
+  color: #233126;
+}
+
+.reset-flow-email-group input {
+  min-height: 68px;
+  padding: 16px 18px;
+  border: 1px solid #dfe4df;
+  border-radius: 12px;
+  background: rgba(250, 251, 250, 0.95);
+  font-size: 1.2rem;
+  color: #1f2c26;
+}
+
+.reset-flow-email-group input::placeholder {
+  color: #a6ada9;
+}
+
+.reset-flow-submit {
+  min-width: 310px;
+  min-height: 62px;
+  border-radius: 14px;
+  background: linear-gradient(180deg, #2d7b67 0%, #1d6052 100%);
+  box-shadow: none;
+  font-size: clamp(1.7rem, 2.8vw, 2.2rem);
+  padding: 14px 20px;
+}
+
+.reset-flow-actions {
+  margin-top: 24px;
+  align-items: center;
+}
+
+.reset-flow-back-link {
+  color: #5a5f5d;
+  font-size: 1.1rem;
+  margin-left: auto;
+  margin-right: 6px;
+}
+
+.reset-flow-back-link:hover {
+  color: #1f3d34;
 }
 
 .reset-back-link {

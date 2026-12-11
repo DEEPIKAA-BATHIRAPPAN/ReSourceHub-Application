@@ -1,111 +1,81 @@
 import { useEffect, useState } from 'react'
-import { Link, useLocation, useNavigate } from 'react-router-dom'
-import {
-  beginPasswordReset,
-  completePasswordReset,
-  resendPasswordResetOtp,
-  verifyPasswordResetOtp,
-} from '../services/authService'
+import { Link, useLocation } from 'react-router-dom'
+import { updatePasswordFromResetLink, verifyPasswordResetLink } from '../services/authService'
+
+const getActionCode = (location) => {
+  const locationParams = new URLSearchParams(location.search)
+  const codeFromLocation = locationParams.get('oobCode')
+  if (codeFromLocation) return codeFromLocation
+
+  const hashQuery = location.hash.split('?')[1] || ''
+  return new URLSearchParams(hashQuery).get('oobCode') || ''
+}
+
+const isValidNewPassword = (password) =>
+  password.length >= 8 &&
+  /[a-z]/.test(password) &&
+  /[A-Z]/.test(password) &&
+  /\d/.test(password)
 
 function ResetPassword() {
   const location = useLocation()
-  const navigate = useNavigate()
-  const token = new URLSearchParams(location.search).get('token') || ''
-  const [challengeToken, setChallengeToken] = useState('')
-  const [maskedPhone, setMaskedPhone] = useState('')
-  const [step, setStep] = useState(token ? 'link' : 'invalid')
-  const [code, setCode] = useState('')
+  const actionCode = getActionCode(location)
+  const [step, setStep] = useState(actionCode ? 'checking' : 'invalid')
   const [password, setPassword] = useState('')
   const [confirmation, setConfirmation] = useState('')
   const [loading, setLoading] = useState(false)
-  const [resendSeconds, setResendSeconds] = useState(60)
-  const [error, setError] = useState('')
-  const [message, setMessage] = useState('')
+  const [error, setError] = useState(
+    actionCode ? '' : 'This password reset link is missing its verification code. Request a new reset link.'
+  )
 
   useEffect(() => {
-    if (step !== 'otp' || resendSeconds <= 0) return undefined
-    const timer = window.setTimeout(() => setResendSeconds((current) => Math.max(0, current - 1)), 1000)
-    return () => window.clearTimeout(timer)
-  }, [resendSeconds, step])
+    if (!actionCode) return undefined
 
-  const startReset = async () => {
-    setLoading(true)
-    setError('')
-    setMessage('')
-    try {
-      const result = await beginPasswordReset(token)
-      setChallengeToken(result.challengeToken)
-      setMaskedPhone(result.maskedPhone)
-      setResendSeconds(60)
-      setStep('otp')
-      navigate(location.pathname, { replace: true })
-    } catch (requestError) {
-      setError(requestError.message || 'This reset link is invalid or expired. Request a new link.')
-      setStep('invalid')
-      navigate(location.pathname, { replace: true })
-    } finally {
-      setLoading(false)
-    }
-  }
+    let active = true
+    verifyPasswordResetLink(actionCode)
+      .then(() => {
+        if (active) setStep('password')
+      })
+      .catch((verifyError) => {
+        if (!active) return
+        setError(verifyError.message || 'This password reset link is invalid or expired. Request a new reset link.')
+        setStep('invalid')
+      })
 
-  const verifyOtp = async (event) => {
-    event.preventDefault()
-    setError('')
-    setMessage('')
-    setLoading(true)
-    try {
-      await verifyPasswordResetOtp(challengeToken, code)
-      setStep('password')
-    } catch (verifyError) {
-      setError(verifyError.message || 'Unable to verify this OTP.')
-    } finally {
-      setLoading(false)
+    return () => {
+      active = false
     }
-  }
-
-  const resendOtp = async () => {
-    setError('')
-    setLoading(true)
-    try {
-      await resendPasswordResetOtp(challengeToken)
-      setResendSeconds(60)
-      setMessage('A new OTP was sent.')
-    } catch (resendError) {
-      setError(resendError.message || 'Unable to resend the OTP.')
-    } finally {
-      setLoading(false)
-    }
-  }
+  }, [actionCode])
 
   const savePassword = async (event) => {
     event.preventDefault()
     setError('')
-    setMessage('')
+
     if (password !== confirmation) {
       setError('The passwords do not match.')
       return
     }
-    if (password.length < 8 || !/[a-z]/.test(password) || !/[A-Z]/.test(password) || !/\d/.test(password)) {
+    if (!isValidNewPassword(password)) {
       setError('Use at least 8 characters with uppercase, lowercase, and a number.')
       return
     }
 
     setLoading(true)
     try {
-      await completePasswordReset(challengeToken, password)
+      await updatePasswordFromResetLink(actionCode, password)
       setStep('complete')
-      setMessage('Your password has been updated. Redirecting to login...')
-      window.setTimeout(() => navigate('/login/student', { replace: true }), 1800)
     } catch (resetError) {
-      setError(resetError.message || 'Unable to update your password.')
+      setError(resetError.message || 'Unable to update your password. Request a new reset link and try again.')
+      if (resetError.message?.includes('invalid, expired, or already used')) {
+        setStep('invalid')
+      }
     } finally {
       setLoading(false)
     }
   }
 
   const title = {
-    link: 'Verify your email link',
-    otp: 'Verify your mobile',
+    checking: 'Checking reset link...',
     password: 'Choose a new password',
     complete: 'Password updated',
     invalid: 'Reset link unavailable',
@@ -114,48 +84,36 @@ function ResetPassword() {
   return (
     <div className="container page-section">
       <section className="auth-box reset-flow">
-        <p className="reset-flow-kicker">SECURE ACCOUNT RECOVERY</p>
+        <p className="reset-flow-kicker">ACCOUNT RECOVERY</p>
         <h1>{title}</h1>
-        {step === 'link' && <>
-          <p className="small-text">This email link is time-limited and can only be used once. Continue to send a verification code to the mobile number on your account.</p>
-          <button className="primary-btn" type="button" onClick={startReset} disabled={loading}>{loading ? 'Checking link...' : 'Verify link and send OTP'}</button>
-        </>}
 
-        {step === 'otp' && <>
-          <p className="small-text">Enter the code sent to {maskedPhone}. The code expires in 10 minutes.</p>
-          <form onSubmit={verifyOtp}>
-            <div className="form-group">
-              <label htmlFor="reset-otp">SMS verification code</label>
-              <input id="reset-otp" type="text" inputMode="numeric" autoComplete="one-time-code" required maxLength={10} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, ''))} />
+        {step === 'checking' && <p className="small-text">Please wait while we verify your password reset link.</p>}
+        {step === 'password' && <>
+          <p className="small-text">Choose a new password for your account.</p>
+          <form onSubmit={savePassword}>
+            <div className="form-grid">
+              <div className="form-group full">
+                <label htmlFor="new-password">New password</label>
+                <input id="new-password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} />
+              </div>
+              <div className="form-group full">
+                <label htmlFor="confirm-password">Confirm new password</label>
+                <input id="confirm-password" type="password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
+              </div>
             </div>
-            <div className="auth-actions">
-              <button className="primary-btn" type="submit" disabled={loading || code.length < 4}>{loading ? 'Verifying...' : 'Verify mobile'}</button>
-              <button className="small-text login-reset-button" type="button" onClick={resendOtp} disabled={loading || resendSeconds > 0}>
-                {resendSeconds > 0 ? `Resend available in ${resendSeconds}s` : 'Resend code'}
-              </button>
-            </div>
+            <button className="primary-btn" type="submit" disabled={loading}>
+              {loading ? 'Updating...' : 'Update Password'}
+            </button>
           </form>
         </>}
 
-        {step === 'password' && <p className="small-text">Both your email link and registered mobile have been verified.</p>}
-        {step === 'password' && <form onSubmit={savePassword}>
-          <div className="form-grid">
-            <div className="form-group full">
-              <label htmlFor="new-password">New password</label>
-              <input id="new-password" type="password" autoComplete="new-password" required minLength={8} value={password} onChange={(event) => setPassword(event.target.value)} />
-            </div>
-            <div className="form-group full">
-              <label htmlFor="confirm-password">Confirm new password</label>
-              <input id="confirm-password" type="password" autoComplete="new-password" required minLength={8} value={confirmation} onChange={(event) => setConfirmation(event.target.value)} />
-            </div>
-          </div>
-          <button className="primary-btn" type="submit" disabled={loading}>{loading ? 'Updating...' : 'Update password'}</button>
-        </form>}
-
+        {step === 'complete' && <p className="success-message" role="status">Your password has been reset successfully. You can now log in with your new password.</p>}
         {error && <div className="error-message" role="alert">{error}</div>}
-        {message && <div className="success-message" role="status">{message}</div>}
+
         {(step === 'invalid' || step === 'complete') && <div className="auth-actions reset-back-link">
-          {step === 'invalid' ? <Link to="/forgot-password" className="primary-btn">Request a new reset link</Link> : <Link to="/login/student" className="primary-btn">Go to login</Link>}
+          {step === 'invalid'
+            ? <Link to="/forgot-password" className="primary-btn">Request a new reset link</Link>
+            : <Link to="/login/student" className="primary-btn">Return to Login</Link>}
         </div>}
       </section>
     </div>

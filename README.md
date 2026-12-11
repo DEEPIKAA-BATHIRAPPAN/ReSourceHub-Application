@@ -4,7 +4,7 @@ ResourceHub is a campus marketplace for PSG College of Technology students. Stud
 
 ## Run locally
 
-Requirements: Node.js, a Firebase project for student accounts and marketplace data, a Cloudinary unsigned upload preset for product images, and (for account recovery) a Firebase Functions Blaze-plan project with Resend and Twilio Verify configured.
+Requirements: Node.js, a Firebase project for student accounts and marketplace data, and a Cloudinary unsigned upload preset for product images. Firebase Authentication sends password reset emails directly; profile phone verification is an optional Cloud Functions feature.
 
 1. Install packages:
 
@@ -25,7 +25,7 @@ Requirements: Node.js, a Firebase project for student accounts and marketplace d
    VITE_CLOUDINARY_UPLOAD_PRESET=
    ```
 
-3. In Firebase, enable Email/Password Authentication and create a Firestore database. Deploy `firestore.rules` for transaction, role, report, and verified-phone permissions. For images, open the Cloudinary Console, copy the cloud name from the dashboard, then go to **Settings → Upload → Upload presets → Add upload preset**. Set **Signing Mode** to **Unsigned**, restrict allowed formats to JPG/PNG/WEBP and the file size to 5 MB, save the preset, and put its exact name in `VITE_CLOUDINARY_UPLOAD_PRESET`. Put the dashboard cloud name in `VITE_CLOUDINARY_CLOUD_NAME`, then restart Vite. Never put the Cloudinary API secret in `.env` or frontend code. Without both values, image publishing displays “Image upload is not configured. Please contact the administrator.”
+3. In Firebase, enable Email/Password Authentication and create a Firestore database. Deploy `firestore.rules` for transaction, role, and report permissions. Configure the password reset email and action URL as described below. For images, open the Cloudinary Console, copy the cloud name from the dashboard, then go to **Settings → Upload → Upload presets → Add upload preset**. Set **Signing Mode** to **Unsigned**, restrict allowed formats to JPG/PNG/WEBP and the file size to 5 MB, save the preset, and put its exact name in `VITE_CLOUDINARY_UPLOAD_PRESET`. Put the dashboard cloud name in `VITE_CLOUDINARY_CLOUD_NAME`, then restart Vite. Never put the Cloudinary API secret in `.env` or frontend code. Without both values, image publishing displays “Image upload is not configured. Please contact the administrator.”
 4. Start the development server:
 
    ```sh
@@ -52,27 +52,17 @@ Open the local URL printed by Vite. Do not commit `.env` or put private credenti
    ```
 
    The Firebase Hosting configuration serves the `dist` build. Firebase prints the public URL after deployment. Configure that domain in Firebase Authentication's authorized domains if it is not already listed.
-4. Deploy Firestore rules and Cloud Functions separately with `npm run deploy:functions` after configuring the Firebase Functions secrets and production email/SMS providers described below. Password recovery and phone verification require those functions; the public website can be hosted independently.
+4. Deploy Firestore rules and Cloud Functions separately with `npm run deploy:functions` when deploying backend marketplace operations or profile phone verification. Email password recovery uses Firebase Authentication directly and does not require Cloud Functions or an SMS provider. If legacy custom password-reset functions are already deployed, confirm their removal when the Firebase CLI prompts during deployment; profile phone-verification functions remain.
 
-## Secure password recovery setup
+## Password reset setup
 
-Password recovery uses a custom, one-time email link and a required SMS OTP. Firebase's standard password-reset action code can be submitted directly to Firebase to change the password, so it cannot enforce this additional factor. Instead, the trusted callable backend validates the one-time email capability and uses Firebase Admin Authentication to update the password only after both factors pass. It reads the user's verified profile phone and checks OTPs through Twilio Verify. No SMS credentials or reset secrets belong in the Vite environment.
+Password recovery uses Firebase Authentication's password-reset email and action code. Users set a new password in the application's reset page; no phone number or OTP is part of this flow.
 
-1. Upgrade the Firebase project to the Blaze plan, install the Firebase CLI, use Node.js 22 for Functions, and run `npm install` from the `functions` directory.
-2. In Resend, verify the sending domain and create an API key. In Twilio, create a Verify Service and ensure SMS delivery to your users is enabled.
-3. Configure backend secrets (the CLI prompts for values; do not commit them):
+1. In **Firebase Console → Authentication → Sign-in method**, enable **Email/Password**. Under **Authentication → Settings → Authorized domains**, add the production domain serving the app and any development host you use.
+2. Under **Authentication → Templates → Password reset**, configure the action URL to the application's HTTPS origin (for example, `https://your-app.web.app/`). The app receives Firebase's `mode` and `oobCode` parameters at this handler and routes them to its HashRouter reset page. The reset request also uses `/#/reset-password` as its continue URL, so ensure the application's domain is authorized.
+3. Enable Firebase's email-enumeration protection in Authentication settings when available. The UI also uses a generic success message for existing and non-existing accounts.
 
-   ```sh
-   firebase functions:secrets:set RESEND_API_KEY
-   firebase functions:secrets:set TWILIO_ACCOUNT_SID
-   firebase functions:secrets:set TWILIO_AUTH_TOKEN
-   firebase functions:secrets:set TWILIO_VERIFY_SERVICE_SID
-   ```
-
-4. Deploy Functions and Firestore rules with `npm run deploy:functions`. On first deploy, supply `RESET_FROM_EMAIL` as a Resend-verified sender (for example, `ResourceHub <no-reply@example.edu>`) and `WEB_APP_URL` as the HTTPS public app origin. The generated email links use the application's hash route.
-5. Existing and new student accounts must verify their phone from **Profile**. Older profiles and registration phone numbers are not trusted as verified until an OTP is confirmed. The client is not allowed to set `phoneVerified: true`; changing a phone resets its verification state.
-
-The backend stores only SHA-256 digests of email and reset-session tokens. Twilio owns OTP issuance and expiry; backend attempts, resend cooldowns, email/IP rate limits, and one-time session consumption are enforced by callable functions. Firestore's default deny behavior applies to the internal `passwordResetLinks`, `passwordResetChallenges`, `phoneVerificationChallenges`, and `securityRateLimits` collections. Their `expiresAt` fields are Firestore timestamps and may be configured for TTL cleanup; TTL is cleanup only and is not relied on for authorization. Missing SMS/email configuration fails closed and is surfaced as an administrator setup error.
+Profile phone verification is separate from password recovery. It continues to use the configured Cloud Functions and Twilio Verify integration; users do not need a verified phone to reset their password.
 
 ## Student guide
 
@@ -109,5 +99,5 @@ The dashboard provides an overview; **Students** supports searching profiles and
 
 - UPI uses a project/demo result flow. It does not contact a payment gateway or verify a bank transfer. Do not describe demo success as real payment verification.
 - Before deploying publicly, review Firestore rules and make administrator role assignment server-controlled. Do not rely on client-side role checks as the security boundary.
-- Reset email is sent with Resend; mobile OTP is sent and verified by Twilio Verify. Keep all provider credentials in Firebase Functions secrets.
+- Profile phone-verification OTPs are sent and verified by Twilio Verify. Keep Twilio credentials in Firebase Functions secrets; password reset emails are sent by Firebase Authentication.
 - Do not share passwords, UPI PINs, or banking credentials with buyers, sellers, or support.

@@ -150,7 +150,7 @@ function Profile() {
                   </button>
                 </div>}
                 {phoneNeedsSaving && <p className="small-text">Save the updated phone number before requesting its verification code.</p>}
-                <p className="small-text">A verified mobile number is required for password recovery.</p>
+                <p className="small-text">Phone verification confirms the contact number on your profile.</p>
               </div>}
 
               <div className="form-group">
